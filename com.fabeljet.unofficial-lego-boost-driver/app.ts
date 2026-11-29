@@ -1,11 +1,22 @@
 import Homey from 'homey';
 import * as C from './lib/constants';
+import { PROBE_ENABLED } from './probe/config';
+import { Probe } from './probe/Probe';
 
 class LegoBoostApp extends Homey.App {
   async onInit() {
     this.log('LEGO Boost Driver has been initialized');
 
-    this._registerFlowCards();
+    if (PROBE_ENABLED) {
+      new Probe(this.homey, this.log.bind(this)).run().catch((err: Error) => this.error(err));
+    }
+
+    try {
+      this._registerFlowCards();
+    } catch (err) {
+      // Flow cards are not defined yet (see issue on .homeycompose flow cards).
+      this.error('Flow card registration failed:', err);
+    }
   }
 
   _registerFlowCards() {
@@ -105,4 +116,4 @@ class LegoBoostApp extends Homey.App {
   }
 }
 
-export default LegoBoostApp;
+export = LegoBoostApp;
