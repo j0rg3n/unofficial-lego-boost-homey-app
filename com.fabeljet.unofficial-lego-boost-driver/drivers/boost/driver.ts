@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Homey from 'homey';
-import BoostDevice from './device.js';
 import * as C from '../../lib/constants.js';
 
 class BoostDriver extends Homey.Driver {
@@ -71,4 +70,4 @@ class BoostDriver extends Homey.Driver {
   }
 }
 
-export default BoostDriver;
+export = BoostDriver;

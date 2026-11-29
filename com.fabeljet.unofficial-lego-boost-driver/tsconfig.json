@@ -16,5 +16,5 @@
     "types": ["node", "homey"]
   },
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", ".homeybuild", "jest.config.js", "test"]
+  "exclude": ["node_modules", ".homeybuild", "tools", "probe-output", "jest.config.cjs", "test"]
 }

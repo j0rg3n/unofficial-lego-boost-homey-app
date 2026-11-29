@@ -170,4 +170,4 @@ class BoostDevice extends Homey.Device {
   }
 }
 
-export default BoostDevice;
+export = BoostDevice;

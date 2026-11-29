@@ -1,12 +1,13 @@
 {
   "name": "com.fabeljet.unofficial-lego-boost-driver",
   "version": "1.0.0",
-  "type": "module",
+  "type": "commonjs",
   "scripts": {
     "build": "tsc",
     "lint": "eslint --ext .js,.ts --ignore-path .gitignore .",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage"
+    "test": "jest",
+    "coverage": "jest --coverage",
+    "probe": "node --no-warnings tools/probe-console.mts"
   },
   "devDependencies": {
     "@jest/globals": "^30.3.0",
