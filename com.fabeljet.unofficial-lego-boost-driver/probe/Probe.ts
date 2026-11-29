@@ -17,7 +17,7 @@ const PORT_LED = 0x32, PORT_TILT = 0x3a, PORT_CURRENT = 0x3b, PORT_VOLTAGE = 0x3
 const COLOR_NAMES = ['Off/black', 'Pink', 'Purple', 'Blue', 'Light blue', 'Cyan', 'Green', 'Yellow', 'Orange', 'Red', 'White', 'Other'];
 
 interface PortInfo { ioType: number; modeCount?: number; inputMask?: number; outputMask?: number }
-interface ValueSample { port: number; mode: number; bytes: string }
+interface ValueSample { port: number; mode: number; bytes: string; t: number }
 
 export class Probe {
   private ports = new Map<number, PortInfo>();
@@ -113,7 +113,7 @@ export class Probe {
   private startKeepAlive() {
     // The hub powers off after ~30 s of inactivity; a cheap request every 8 s keeps it awake while we wait for the user.
     this.keepAlive = setInterval(() => {
-      if (this.connected) this.char.write(frame(C.MSG_HUB_PROPERTIES, C.PROP_BATTERY_VOLT, C.OP_REQUEST_UPDATE)).catch(() => {});
+      if (this.connected) this.write(frame(C.MSG_HUB_PROPERTIES, C.PROP_BATTERY_VOLT, C.OP_REQUEST_UPDATE)).catch(() => {});
     }, 8000);
   }
 
@@ -124,10 +124,18 @@ export class Probe {
   }
 
   // ---- transport ----------------------------------------------------------
+  // Homey BLE rejects overlapping writes with 'In Progress'; every write goes through this chain.
+  private writeChain: Promise<unknown> = Promise.resolve();
+  private write(buf: Buffer): Promise<void> {
+    const p = this.writeChain.then(() => this.char.write(buf));
+    this.writeChain = p.catch(() => {});
+    return p;
+  }
+
   private async tx(label: string, buf: Buffer, waitMs = 500) {
     if (!this.connected) throw new Error('hub disconnected');
     this.log(`TX ${label}: ${hex(buf)}`);
-    await this.char.write(buf);
+    await this.write(buf);
     await sleep(waitMs);
   }
 
@@ -158,7 +166,7 @@ export class Probe {
     }
     if (type === C.MSG_PORT_VALUE) {
       const port = d[3];
-      this.samples.push({ port, mode: this.modeOf.get(port) ?? -1, bytes: hex(d.slice(4)) });
+      this.samples.push({ port, mode: this.modeOf.get(port) ?? -1, bytes: hex(d.slice(4)), t: Date.now() });
       return `port 0x${port.toString(16)} value=${hex(d.slice(4))}`;
     }
     if (type === C.MSG_PORT_FEEDBACK) return `feedback port 0x${d[3].toString(16)} flags=0x${d[4].toString(16)}`;
@@ -193,6 +201,9 @@ export class Probe {
     this.record('attached-ports', { ports: [...this.ports].map(([p, i]) => ({ port: p, ioType: i.ioType })) });
     this.info(`Attached: ${[...this.ports].map(([p, i]) => `0x${p.toString(16)}=0x${i.ioType.toString(16)}`).join(' ')}`);
 
+    const run = await this.ask('run-type', 'Which checks do you want to run?', ['Full run', 'Rig only (motor + colour sensor pinwheel)']);
+    if (run.startsWith('Rig')) { await this.stepRig(); return; }
+
     await this.stepHubInfo();
     await this.stepButton();
     await this.stepAlerts();
@@ -200,6 +211,7 @@ export class Probe {
     await this.stepLed();
     await this.stepMotors();
     await this.stepVision();
+    await this.stepRig();
   }
 
   private async stepHubInfo() {
@@ -312,5 +324,84 @@ export class Probe {
       this.record('vision-reading', { target, colorIdx: color.slice(-2), proximity: prox.slice(-2) });
       this.info(`${target}: colour=${color.slice(-1)} prox=${prox.slice(-1)}`);
     }
+  }
+  // ---- rig: motor driving a colour pinwheel in front of the vision sensor ---------------------
+  private async setMode(port: number, mode: number, delta: number, on: boolean) {
+    this.modeOf.set(port, mode);
+    await this.tx(`port 0x${port.toString(16)} mode ${mode} ${on ? 'ON' : 'OFF'} delta ${delta}`, frame(C.MSG_PORT_INPUT_FMT, port, mode, ...le32(delta), on ? 0x01 : 0x00), 150);
+  }
+
+  /** Collapse samples into [msSinceStart, bytes] entries, dropping consecutive duplicates. */
+  private timeline(from: number, port: number, t0: number): Array<[number, string]> {
+    const out: Array<[number, string]> = [];
+    for (const s of this.samples.slice(from).filter(x => x.port === port)) {
+      if (!out.length || out[out.length - 1][1] !== s.bytes) out.push([s.t - t0, s.bytes]);
+    }
+    return out;
+  }
+
+  private colorName(bytes: string | undefined) { const i = bytes ? parseInt(bytes.split(' ')[0], 16) : NaN; return Number.isNaN(i) ? '?' : `${i}:${COLOR_NAMES[i] ?? '?'}`; }
+
+  private async stepRig() {
+    const vision = [...this.ports].find(([, i]) => i.ioType === C.IO_VISION)?.[0];
+    const motor = this.motors().find(p => p >= 0x02 && p < 0x10);
+    this.record('rig-ports', { vision, motor });
+    if (vision === undefined || motor === undefined) { this.info('Rig needs a vision sensor and an external motor; skipping.'); return; }
+    const M = `0x${motor.toString(16)}`;
+    const go = await this.ask('rig-start', `Rig test: motor ${M} turns the colour pinwheel in front of the sensor on 0x${vision.toString(16)}. The motor will spin slowly and move in fixed angles. Pinwheel mounted and clear?`, ['Ready']);
+    if (go === 'Skip') return;
+
+    const out = (cmd: string, buf: Buffer, ms = 300) => this.tx(cmd, buf, ms);
+    const spin = (speed: number) => frame(C.MSG_PORT_OUTPUT, motor, C.EXEC_IMMEDIATE_FEEDBACK, C.SUB_START_SPEED, speed & 255, 100, 0x03);
+    const stop = () => out('stop', spin(0), 300);
+    const forDegrees = (deg: number, speed: number) => frame(C.MSG_PORT_OUTPUT, motor, C.EXEC_IMMEDIATE_FEEDBACK, 0x0b, ...le32(deg), speed & 255, 100, 126, 0x03);
+    const gotoAbs = (pos: number) => frame(C.MSG_PORT_OUTPUT, motor, C.EXEC_IMMEDIATE_FEEDBACK, 0x0d, ...le32(pos), 30, 100, 126, 0x03);
+    const preset = (pos: number) => frame(C.MSG_PORT_OUTPUT, motor, C.EXEC_IMMEDIATE_FEEDBACK, 0x51, 0x02, ...le32(pos));
+
+    // 1. Colour stream while spinning, once per motor input mode: does the motor report while moving?
+    for (const [mode, name] of [[2, 'POS'], [1, 'SPEED']] as const) {
+      await this.setMode(vision, 0, 1, true);
+      await this.setMode(motor, mode, 1, true);
+      const from = this.samples.length, t0 = Date.now();
+      await out(`spin +30 (${name})`, spin(30), 2500);
+      await stop();
+      await sleep(500);
+      const colors = this.timeline(from, vision, t0), motorVals = this.timeline(from, motor, t0);
+      await this.setMode(motor, mode, 1, false);
+      await this.setMode(vision, 0, 1, false);
+      this.record('rig-spin', { motorMode: name, colorTimeline: colors, motorTimeline: motorVals, motorSamples: motorVals.length });
+      this.info(`spin, motor mode ${name}: colours ${colors.map(c => this.colorName(c[1])).join(' > ') || 'none'}; motor samples ${motorVals.length}`);
+    }
+
+    // 2/3. Moves. Position streams (mode 2 notifications ON) during the move; afterwards a one-off
+    // 'port information request: value' (0x21, type 0) is compared with the last streamed value.
+    const ZERO = { pos: 0 };
+    const moveAndRead = async (kind: string, detail: any, cmd: string, buf: Buffer, waitMs: number) => {
+      await this.setMode(motor, 2, 1, true);
+      await this.setMode(vision, 0, 1, true);
+      const from = this.samples.length, t0 = Date.now();
+      await out(cmd, buf, waitMs);
+      const tEnd = Date.now();
+      const stream = this.timeline(from, motor, t0);
+      const restColors = [...new Set(this.samples.slice(from).filter(x => x.port === vision && x.t > tEnd - 600).map(x => this.colorName(x.bytes)))].join(',') || 'none';
+      await this.setMode(vision, 0, 1, false);
+      await this.setMode(motor, 2, 1, false);
+      const before = this.samples.length;
+      await out('value request (0x21 type 0)', frame(C.MSG_PORT_INFO_REQ, motor, 0x00), 500);
+      const requested = this.samples.slice(before).filter(x => x.port === motor).map(x => x.bytes);
+      this.record(kind, { ...detail, streamedLast: stream.slice(-1)[0]?.[1], streamedCount: stream.length, requested, colorAtRest: restColors });
+      this.info(`${kind} ${JSON.stringify(detail)}: streamed ${stream.slice(-1)[0]?.[1]} (${stream.length} samples), requested ${requested.join('|') || 'none'}, colour ${restColors}`);
+    };
+    void ZERO;
+    await out('preset position 0', preset(0));
+    for (const deg of [90, 90, 180, 360, -90]) {
+      await moveAndRead('rig-relative', { commanded: deg }, `turn ${deg} deg`, forDegrees(Math.abs(deg), deg < 0 ? -30 : 30), 2500);
+    }
+    await out('preset position 0', preset(0));
+    for (const target of [0, 90, 180, 270, 360, 0]) {
+      await moveAndRead('rig-absolute', { target }, `goto ${target}`, gotoAbs(target), 3000);
+    }
+    await stop();
+    await this.ask('rig-observe', 'Did the pinwheel move in clean, repeatable steps (no slipping or hitting the sensor)?', ['Yes', 'It slipped / uneven', 'It did not move']);
   }
 }

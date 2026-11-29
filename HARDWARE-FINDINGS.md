@@ -120,7 +120,22 @@ Colour index mode (mode 0): index 0 off, 3 blue, 5 green (cyan-ish), 6 green, 7 
 | 0x10 (virtual A+B) | drives both A and B | reverse of the above |
 
 - A and B are mounted on opposite sides of the hub, so the same command turns them in opposite directions. The virtual port 0x10 therefore drives both at the same speed in opposite shaft directions: with wheels fitted, `+speed` drives the hub straight in one direction and `-speed` reverses. A per-motor driver (turning on the spot) must send different signs to A and B, or use the dual-motor command on 0x10 for straight driving. The sign convention for "forward" needs to be chosen and recorded in SPEC.
-- Position readback (mode 2) returned a value only on the first enable (`ff ff ff ff` on A, D and 0x10, `00 00 00 00` on B) and nothing after motion, so position tracking after movement is **not yet understood** (open follow-up, issue #17).
+- Position readback (mode 2): the early probe toggled the mode on and off around each reading and saw nothing after motion. The rig test below shows that was the wrong way to read it; see *Motor position (rig test)*.
+
+### Motor position (rig test, 2026-11-29)
+
+Rig: external motor (IO 0x26) on port D turns a four-colour pinwheel in front of the colour sensor on port C. Probe step `stepRig`.
+
+- **Streaming works.** Mode 2 (POS) with delta 1 and notifications on sends a 4-byte signed little-endian value about every 45 ms while the motor turns. Unit: degrees. Mode 1 (SPEED) streams a one-byte value the same way.
+- **Re-enabling the mode does not reliably send a value.** Enabling mode 2 after a move returned a value in one run and nothing in another. Do not use mode toggling to read a position.
+- **On-demand read works.** `0x21 <port> 0x00` (port information request, type 0) is answered every time with a `0x45` port value for the current mode, even with notifications off.
+- **Accuracy.** `StartSpeedForDegrees` (0x0b) with speed 30 and end state brake: 90 gave 91, a second 90 gave 180, 180 gave 360, 360 gave 720 (streamed 724, settled to 720), and -90 gave 630 (streamed 626). `GotoAbsolutePosition` (0x0d) landed on 0, 90, 180, 270, 360 and back to 0 (streamed -4, settled to 0). The streamed value can be a few degrees off while the motor settles; the requested value after settling is exact.
+- **Zeroing.** `WriteDirectModeData` (0x51) with mode 2 and a 32-bit value presets the encoder without moving the motor. The first reading after power-on can be `ff ff ff ff` on motors that have not been zeroed.
+- **Colour check.** In the absolute series the sensor showed one distinct colour per 90 degrees, the same colour at 0 and 360, and the same colour at 360 and 720 in the relative series. This confirms the reported angle matches the physical angle at a 1:1 shaft ratio.
+- **Mode 3** on this motor returns erratic 10-byte values and is not an absolute position. Not used.
+- **Notification duplicates.** The Homey BLE callback delivered each received message 2 to 3 times in the probe. The driver must tolerate duplicate notifications.
+- **Colour at rest.** The sensor only sends on change, so a stationary pinwheel gives no new samples; read the last streamed value or request it.
+- Two runs dropped the BLE link early, one 6 s after connecting, before any command. Cause unknown.
 
 ### Vision sensor (port 0x02, IO 0x25)
 
@@ -137,5 +152,5 @@ Hub property 0x06 read 100 with fresh cells. Voltage sensor (port 0x3C mode 0) r
 - Treat hub property 0x06 as a percentage; keep `measure_battery` as that value (issue #5).
 - Alerts: use operations 1/3 as above; update SPEC §3 accordingly.
 - Add SPEC text for the tilt ACCEL axes, button values (01 press), and the motor/virtual-port direction convention.
-- Investigate motor position readback after movement (mode 2) before relying on it (issue #17).
+- Use position streaming or the 0x21 value request, not mode toggling, for motor position (issue #17, SPEC change proposed).
 - Add parser/controller tests from the byte examples above.
