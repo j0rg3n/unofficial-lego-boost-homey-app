@@ -33,7 +33,19 @@ const IO_TYPE_MAP = {
     name: 'Internal Tilt',
     capabilities: (portKey) => ['measure_tilt_x', 'measure_tilt_y', 'measure_tilt_z'],
   },
+  // Diagnostic sensors inside the hub; no Homey capability.
+  [C.IO_VOLTAGE]: {
+    name: 'Voltage Sensor',
+    capabilities: (portKey) => [],
+  },
+  [C.IO_CURRENT]: {
+    name: 'Current Sensor',
+    capabilities: (portKey) => [],
+  },
 };
+
+// The virtual A+B port is a command-only port: it adds no capabilities (SPEC §3.13).
+const COMMAND_ONLY_PORTS = ['port_ab'];
 
 export function get(ioTypeId, portKey) {
   const ioType = IO_TYPE_MAP[ioTypeId];
@@ -43,7 +55,7 @@ export function get(ioTypeId, portKey) {
 
   return {
     name: ioType.name,
-    capabilities: ioType.capabilities(portKey),
+    capabilities: COMMAND_ONLY_PORTS.includes(portKey) ? [] : ioType.capabilities(portKey),
   };
 }
 

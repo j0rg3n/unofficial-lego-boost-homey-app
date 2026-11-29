@@ -549,6 +549,8 @@ export const IO_VISION          = 0x0025
 export const IO_EXT_MOTOR_TACHO = 0x0026
 export const IO_INT_MOTOR_TACHO  = 0x0027
 export const IO_INT_TILT         = 0x0028
+export const IO_VOLTAGE          = 0x0014
+export const IO_CURRENT          = 0x0015
 
 // Port IDs → Keys
 export const PORT_MAP: Record<number, string> = {

@@ -99,7 +99,8 @@ describe('MessageBuilder', () => {
       expect(msg[0]).toBe(0x0A);
       expect(msg[1]).toBe(0x00);
       expect(msg[2]).toBe(C.MSG_PORT_OUTPUT);
-      expect(msg[3]).toBe(0x63);
+      expect(msg[3]).toBe(C.PORT_LED);
+      expect(msg[3]).toBe(0x32);
       expect(msg[4]).toBe(C.EXEC_IMMEDIATE_FEEDBACK);
       expect(msg[5]).toBe(C.SUB_WRITE_LED_RGB);
       expect(msg[6]).toBe(0x01);

@@ -39,15 +39,31 @@ export const IO_VISION = 0x0025;
 export const IO_EXT_MOTOR_TACHO = 0x0026;
 export const IO_INT_MOTOR_TACHO = 0x0027;
 export const IO_INT_TILT = 0x0028;
+export const IO_VOLTAGE = 0x0014;
+export const IO_CURRENT = 0x0015;
 
 // Port IDs → Keys
-export const PORT_MAP = {
-  0: 'port_a',
-  1: 'port_b',
-  2: 'port_c',
-  3: 'port_d',
-  50: 'port_tilt',
-  99: 'port_led',
+export const PORT_A = 0x00;
+export const PORT_B = 0x01;
+export const PORT_C = 0x02;
+export const PORT_D = 0x03;
+export const PORT_VIRTUAL_AB = 0x10;
+export const PORT_LED = 0x32;
+export const PORT_TILT = 0x3a;
+export const PORT_CURRENT = 0x3b;
+export const PORT_VOLTAGE = 0x3c;
+
+// Confirmed on a real hub (SPEC §3.5). A and B are the built-in motors; C and D are connectors.
+export const PORT_MAP: Record<number, string> = {
+  [PORT_A]: 'port_a',
+  [PORT_B]: 'port_b',
+  [PORT_C]: 'port_c',
+  [PORT_D]: 'port_d',
+  [PORT_VIRTUAL_AB]: 'port_ab',
+  [PORT_LED]: 'port_led',
+  [PORT_TILT]: 'port_tilt',
+  [PORT_CURRENT]: 'port_current',
+  [PORT_VOLTAGE]: 'port_voltage',
 };
 
 // Reverse port map

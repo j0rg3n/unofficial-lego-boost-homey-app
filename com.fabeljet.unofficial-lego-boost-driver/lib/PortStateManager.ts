@@ -21,8 +21,7 @@ export class PortStateManager {
   }
 
   _initializePorts() {
-    const portKeys = ['port_a', 'port_b', 'port_c', 'port_d', 'port_tilt', 'port_led'];
-    for (const key of portKeys) {
+    for (const key of Object.values(C.PORT_MAP)) {
       if (!this.store.ports[key]) {
         this.store.ports[key] = {
           activeIoType: null,
@@ -108,8 +107,8 @@ export class PortStateManager {
   getAllCapabilities(): string[] {
     const allCaps = new Set<string>();
     
-    for (const portKey of ['port_c', 'port_d', 'port_tilt', 'port_led']) {
-      if (portKey === 'port_c' || portKey === 'port_d') {
+    for (const portKey of ['port_a', 'port_b', 'port_tilt', 'port_led']) {
+      if (portKey === 'port_a' || portKey === 'port_b') {
         allCaps.add(`dim.${portKey}`);
         allCaps.add(`measure_power.${portKey}`);
       } else if (portKey === 'port_tilt') {

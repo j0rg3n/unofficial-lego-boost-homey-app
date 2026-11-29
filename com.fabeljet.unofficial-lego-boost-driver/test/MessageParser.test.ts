@@ -13,13 +13,13 @@ describe('MessageParser', () => {
     });
 
     test('parses Hub Properties - battery', () => {
-      const buffer = Buffer.from([0x05, 0x00, 0x01, 0x06, 0x05, 0x00, 0x08]);
-      const result = parse(buffer);
+      // Real hub reply: one byte, a percentage (fresh cells read 100).
+      const result = parse(Buffer.from([0x06, 0x00, 0x01, 0x06, 0x06, 0x64]));
 
       expect(result.messageType).toBe(C.MSG_HUB_PROPERTIES);
       expect(result.property).toBe(C.PROP_BATTERY_VOLT);
-      expect(result.operation).toBe(C.OP_REQUEST_UPDATE);
-      expect(result.value).toBe(0x0800);
+      expect(result.operation).toBe(C.OP_UPDATE);
+      expect(result.value).toBe(100);
       expect(result.valueType).toBe('number');
     });
 

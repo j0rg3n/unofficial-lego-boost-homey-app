@@ -125,7 +125,7 @@ export class BoostController extends EventEmitter {
     const ioTypeId = this.portState.getActiveIoType(portKey);
     const ioTypeInfo = get(ioTypeId, portKey);
 
-    if (ioTypeInfo) {
+    if (ioTypeInfo && ioTypeInfo.capabilities.length > 0) {
       const capabilityId = ioTypeInfo.capabilities[0];
       this.emit('port_value', {
         portKey,

@@ -44,7 +44,7 @@ class BoostDevice extends Homey.Device {
 
     this.controller.on('hub_property', ({ property, value }: { property: number; value: number }) => {
       if (property === C.PROP_BATTERY_VOLT) {
-        const batteryPercent = Math.min(100, Math.round((value / 8000) * 100));
+        const batteryPercent = Math.max(0, Math.min(100, value)); // property 0x06 is already a percentage
         this.setCapabilityValue('measure_battery', batteryPercent);
       }
     });

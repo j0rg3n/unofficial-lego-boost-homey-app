@@ -94,7 +94,7 @@ describe('BoostController', () => {
 
     const lastMsg = mock.getLastSentMessage();
     expect(lastMsg[2]).toBe(C.MSG_PORT_OUTPUT);
-    expect(lastMsg[3]).toBe(0x63);
+    expect(lastMsg[3]).toBe(0x32);
     expect(lastMsg[7]).toBe(255);
     expect(lastMsg[8]).toBe(128);
     expect(lastMsg[9]).toBe(64);

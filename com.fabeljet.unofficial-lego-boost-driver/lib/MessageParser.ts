@@ -72,8 +72,9 @@ function parseHubProperties(hubId, payload) {
       value = data.map(b => String.fromCharCode(b)).join('').replace(/\0+$/, '');
       break;
     case C.PROP_BATTERY_VOLT:
+      // Despite the name, this is a battery percentage (0-100) in one byte (SPEC §3.10).
       valueType = 'number';
-      value = data.readUInt16LE(0);
+      value = data[0];
       break;
     case C.PROP_BATTERY_TYPE:
       valueType = 'number';
@@ -137,11 +138,21 @@ function parseHubAttachedIO(hubId, payload) {
   let hwRevision = null;
   let swRevision = null;
 
-  if (event === C.ATTACHED_EVENT_ATTACHED || event === C.ATTACHED_EVENT_ATTACHED_VIRTUAL) {
+  let virtualPortA = null;
+  let virtualPortB = null;
+
+  if (event === C.ATTACHED_EVENT_ATTACHED) {
     if (payload.length >= 11) {
       ioTypeId = payload.readUInt16LE(2);
       hwRevision = payload.readInt32LE(4);
       swRevision = payload.readInt32LE(8);
+    }
+  } else if (event === C.ATTACHED_EVENT_ATTACHED_VIRTUAL) {
+    // Virtual attach is shorter: [port, event, ioType(2), portA, portB]
+    if (payload.length >= 6) {
+      ioTypeId = payload.readUInt16LE(2);
+      virtualPortA = payload[4];
+      virtualPortB = payload[5];
     }
   }
 
@@ -153,6 +164,8 @@ function parseHubAttachedIO(hubId, payload) {
     ioTypeId,
     hwRevision,
     swRevision,
+    virtualPortA,
+    virtualPortB,
   };
 }
 

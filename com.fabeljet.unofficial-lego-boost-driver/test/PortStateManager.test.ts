@@ -14,8 +14,11 @@ describe('PortStateManager', () => {
       expect(manager.getPortKey(0x01)).toBe('port_b');
       expect(manager.getPortKey(0x02)).toBe('port_c');
       expect(manager.getPortKey(0x03)).toBe('port_d');
-      expect(manager.getPortKey(0x32)).toBe('port_tilt');
-      expect(manager.getPortKey(0x63)).toBe('port_led');
+      expect(manager.getPortKey(0x10)).toBe('port_ab');
+      expect(manager.getPortKey(0x32)).toBe('port_led');
+      expect(manager.getPortKey(0x3a)).toBe('port_tilt');
+      expect(manager.getPortKey(0x3b)).toBe('port_current');
+      expect(manager.getPortKey(0x3c)).toBe('port_voltage');
     });
 
     test('returns null for unknown port', () => {
@@ -29,8 +32,11 @@ describe('PortStateManager', () => {
       expect(manager.getPortId('port_b')).toBe(0x01);
       expect(manager.getPortId('port_c')).toBe(0x02);
       expect(manager.getPortId('port_d')).toBe(0x03);
-      expect(manager.getPortId('port_tilt')).toBe(0x32);
-      expect(manager.getPortId('port_led')).toBe(0x63);
+      expect(manager.getPortId('port_ab')).toBe(0x10);
+      expect(manager.getPortId('port_led')).toBe(0x32);
+      expect(manager.getPortId('port_tilt')).toBe(0x3a);
+      expect(manager.getPortId('port_current')).toBe(0x3b);
+      expect(manager.getPortId('port_voltage')).toBe(0x3c);
     });
 
     test('returns null for unknown port key', () => {
@@ -111,8 +117,9 @@ describe('PortStateManager', () => {
     test('returns static capabilities', () => {
       const caps = manager.getAllCapabilities();
       
-      expect(caps).toContain('dim.port_c');
-      expect(caps).toContain('dim.port_d');
+      expect(caps).toContain('dim.port_a');
+      expect(caps).toContain('dim.port_b');
+      expect(caps).not.toContain('dim.port_c');
       expect(caps).toContain('measure_tilt_x');
       expect(caps).toContain('light_hue');
     });

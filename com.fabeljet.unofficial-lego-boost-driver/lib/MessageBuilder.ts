@@ -40,7 +40,7 @@ export function writeLedRgb(r, g, b) {
   const clampedB = Math.max(0, Math.min(255, b));
 
   const payload = [
-    0x63,
+    C.PORT_LED,
     C.EXEC_IMMEDIATE_FEEDBACK,
     C.SUB_WRITE_LED_RGB,
     0x01,
