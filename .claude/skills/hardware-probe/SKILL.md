@@ -17,7 +17,7 @@ The hub is paired to a Homey over BLE, so all hardware contact goes through the 
 ## Code
 
 - `tools/probe-console.mts`: terminal app, run by the user. It sets `PROBE_ENABLED`, starts `homey app run --remote`, shows instructions and numbered answer choices, and saves `probe-output/results-<time>.json` plus the raw run log. Restores `probe/config.ts` on exit.
-- `probe/Probe.ts`: runs on the Homey. Connects to the hub, keeps it awake with a request every 8 s while waiting for answers, and walks through the steps: hub properties, battery, button, alerts, tilt in six positions, LED colour index and RGB (user says what colour they see), motors (direction, position before/after), vision sensor colours. Logs every byte as `[PROBE] TX/RX`.
+- `probe/Probe.ts`: runs on the Homey. Connects to the hub, keeps it awake with a request every 2 s while waiting for answers, and walks through the steps: hub properties, battery, button, alerts, tilt in six positions, LED colour index and RGB (user says what colour they see), motors (direction, position before/after), vision sensor colours. Logs every byte as `[PROBE] TX/RX`.
 - `probe/ProbeServer.ts`: dev-only HTTP channel (port 8765, random token printed in the log) between the probe and the console. Runs only during a probe run.
 - `probe/config.ts`: `PROBE_ENABLED` (keep `false` in commits), scan timeout, port.
 - The manifest needs the `homey:wireless:ble` permission.

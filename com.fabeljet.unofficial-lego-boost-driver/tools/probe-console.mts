@@ -115,8 +115,10 @@ async function loop(base: string) {
         const m = ans.match(/^(\d+)\s*(.*)$/);
         const idx = m ? Number(m[1]) - 1 : -1;
         if (idx < 0 || idx >= p.choices.length) { console.log(red('  not a valid choice')); continue; }
-        const res = await fetch(`${base}/answer?t=${info!.token}`, { method: 'POST', body: JSON.stringify({ id: p.id, choice: p.choices[idx], note: m![2] || undefined }) });
-        if (!res.ok) console.log(red('  (the probe no longer waits for this question)'));
+        try {
+          const res = await fetch(`${base}/answer?t=${info!.token}`, { method: 'POST', body: JSON.stringify({ id: p.id, choice: p.choices[idx], note: m![2] || undefined }) });
+          if (!res.ok) console.log(red('  (the probe no longer waits for this question)'));
+        } catch { console.log(red('  (the probe has stopped)')); }
         break;
       }
     }

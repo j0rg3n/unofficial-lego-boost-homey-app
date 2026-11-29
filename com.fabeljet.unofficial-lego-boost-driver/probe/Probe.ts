@@ -111,10 +111,10 @@ export class Probe {
   }
 
   private startKeepAlive() {
-    // The hub powers off after ~30 s of inactivity; a cheap request every 8 s keeps it awake while we wait for the user.
+    // The hub powers off after ~30 s of inactivity; a cheap request every 2 s keeps it awake while we wait for the user (an 8 s interval was too slow: the hub dropped the link within 6-9 s of idle at a prompt).
     this.keepAlive = setInterval(() => {
       if (this.connected) this.write(frame(C.MSG_HUB_PROPERTIES, C.PROP_BATTERY_VOLT, C.OP_REQUEST_UPDATE)).catch(() => {});
-    }, 8000);
+    }, 2000);
   }
 
   private async cleanup() {
@@ -344,7 +344,13 @@ export class Probe {
 
   private async stepRig() {
     const vision = [...this.ports].find(([, i]) => i.ioType === C.IO_VISION)?.[0];
-    const motor = this.motors().find(p => p >= 0x02 && p < 0x10);
+    const candidates = this.motors().filter(p => p !== 0x10);
+    let motor: number | undefined = candidates[candidates.length - 1];
+    if (candidates.length > 1) {
+      const labels = candidates.map(p => `Port 0x${p.toString(16)}`);
+      const pick = await this.ask('rig-motor', 'Which motor turns the pinwheel?', labels);
+      motor = candidates[labels.indexOf(pick)];
+    }
     this.record('rig-ports', { vision, motor });
     if (vision === undefined || motor === undefined) { this.info('Rig needs a vision sensor and an external motor; skipping.'); return; }
     const M = `0x${motor.toString(16)}`;
@@ -383,7 +389,8 @@ export class Probe {
       await out(cmd, buf, waitMs);
       const tEnd = Date.now();
       const stream = this.timeline(from, motor, t0);
-      const restColors = [...new Set(this.samples.slice(from).filter(x => x.port === vision && x.t > tEnd - 600).map(x => this.colorName(x.bytes)))].join(',') || 'none';
+      // The sensor only reports changes: the last streamed value is the colour at rest.
+      const restColors = this.colorName(this.samples.slice(from).filter(x => x.port === vision).slice(-1)[0]?.bytes);
       await this.setMode(vision, 0, 1, false);
       await this.setMode(motor, 2, 1, false);
       const before = this.samples.length;
