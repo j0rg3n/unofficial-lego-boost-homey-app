@@ -121,12 +121,18 @@ Payload for Attached: Port ID, Event, IO Type ID (UInt16), HW revision (Int32), 
 
 | Port ID | Type | Description |
 |---|---|---|
-| `0x00` | External | Port A (connector) |
-| `0x01` | External | Port B (connector) |
-| `0x02` | Internal | Motor C (left) |
-| `0x03` | Internal | Motor D (right) |
-| `0x32` (50) | Internal | Tilt sensor |
-| `0x63` (99) | Internal | RGB LED |
+| `0x00` | Internal | Port A: built-in motor with tacho (IO type `0x0027`) |
+| `0x01` | Internal | Port B: built-in motor with tacho (IO type `0x0027`) |
+| `0x02` | External | Port C (connector) |
+| `0x03` | External | Port D (connector) |
+| `0x10` (16) | Virtual | Ports A+B combined (attach event `0x02`, payload `portA portB`) |
+| `0x32` (50) | Internal | RGB LED (IO type `0x0017`) |
+| `0x3A` (58) | Internal | Tilt sensor (IO type `0x0028`) |
+| `0x3B` (59) | Internal | Current sensor (IO type `0x0015`) |
+| `0x3C` (60) | Internal | Voltage sensor (IO type `0x0014`) |
+| `0x46` (70) | Internal | Hub-internal, modes TRIGGER / CANVAS / VAR (IO type `0x0042`), no input or output modes; unused by this driver |
+
+*Confirmed on hardware (see HARDWARE-FINDINGS.md). The hub announces every port on subscribe. Which device sits on C and D is decided by the IO type in the attach message, not by the port.*
 
 ### 3.6 IO Type IDs (relevant subset)
 
@@ -140,6 +146,8 @@ Payload for Attached: Port ID, Event, IO Type ID (UInt16), HW revision (Int32), 
 | `0x0026` | External Motor with Tacho | `dim.port_X`, `measure_power.port_X` |
 | `0x0027` | Internal Motor with Tacho | `dim.port_X`, `measure_power.port_X` |
 | `0x0028` | Internal Tilt | `measure_tilt_x`, `measure_tilt_y`, `measure_tilt_z` |
+| `0x0014` | Voltage sensor (internal) | none (diagnostic) |
+| `0x0015` | Current sensor (internal) | none (diagnostic) |
 
 `X` in capability IDs is replaced with the port letter (`a`, `b`, `c`, `d`) derived from the Port ID.
 
@@ -173,18 +181,22 @@ Message type `0x81`, Sub Command `0x07` (StartSpeed):
 Via `WriteDirectModeData` (Sub Command `0x51`):
 
 ```
-[length, 0x00, 0x81, 0x63, 0x11, 0x51, 0x00, colorIndex]
+[length, 0x00, 0x81, 0x32, 0x11, 0x51, 0x00, colorIndex]
 ```
 
 Or via direct RGB mode (mode `0x01`):
 
 ```
-[length, 0x00, 0x81, 0x63, 0x11, 0x51, 0x01, r, g, b]
+[length, 0x00, 0x81, 0x32, 0x11, 0x51, 0x01, r, g, b]
 ```
+
+The LED port is `0x32`. Before writing, set the matching mode with Port Input Format Setup (`0x41`, notifications off): mode `0x00` for colour index, mode `0x01` for RGB. The hub answers each write with Port Output Feedback `0x82` `[port, 0x0a]`.
 
 ### 3.10 Hub Property Requests
 
-Request battery voltage:
+Hub property `0x06` is a **battery percentage (0–100)**, not a voltage. Battery voltage in mV is read from port `0x3C`, mode 0.
+
+Request battery level:
 ```
 [0x05, 0x00, 0x01, 0x06, 0x05]   // property=0x06 (battery), op=0x05 (request update)
 ```
@@ -198,6 +210,26 @@ Subscribe to button:
 ```
 [0x05, 0x00, 0x01, 0x02, 0x02]   // property=0x02 (button), op=0x02
 ```
+
+Button values (hub property `0x02`): a press and release produces `0x01` (pressed), `0x02` (meaning not identified), then `0x00` (released). Treat `0x01` as the press edge for `button_pressed`.
+
+### 3.11 Hub Alerts
+
+Operations for Hub Alerts (`0x03`, `[len, 0x00, 0x03, alertType, op]`): `0x01` enable updates, `0x02` disable, `0x03` request update. Operation `0x05` is rejected with Generic Error code `0x05`. A request is answered with `[len, 0x00, 0x03, alertType, 0x04, status]`; status `0x00` means no alert. Enabling is not acknowledged. Alert types `0x01`–`0x04` were confirmed.
+
+### 3.12 Tilt Sensor (port `0x3A`)
+
+Use mode 4 (ACCEL, three signed 8-bit values x, y, z) for `measure_tilt_x/y/z`. With the hub flat and the label up: x ≈ 0, y ≈ 0, z ≈ +64. x grows towards the hub's right side (±60 on its side), y grows when the front goes down (±45 at about 45°), z is about −64 upside down. Mode 0 (ANGLE, two signed 8-bit values) saturates at ±90° and cannot separate flat from upside down. Mode 1 (TILT) gives direction codes (0 neutral, 9 front up, 3 front down, 7 left, 5 right); mode 2 (ORIENT) gives 0 flat, 1 front up, 2 front down, 3 right, 4 left, 5 upside down.
+
+### 3.13 Motor Direction
+
+`startSpeed` with a positive speed turns the motor on port A counter-clockwise (looking at the shaft) and the motors on ports B and D clockwise; a negative speed reverses each. Ports A and B sit on opposite sides of the hub, so the same sign turns their shafts in opposite directions. The virtual port `0x10` drives A and B together at the same speed: with wheels fitted the hub drives straight one way for positive speed and reverses for negative speed. Spinning on the spot needs the per-motor ports with opposite signs. The driver passes the speed sign through unchanged; mapping it to a model's "forward" is up to the flow author.
+
+Motor position (mode 2) is reported only on the first enable; behaviour after movement is unresolved (see HARDWARE-FINDINGS.md).
+
+### 3.14 Vision Sensor (IO `0x0025`)
+
+Mode 0 (COLOR) returns the LEGO colour index (red 9, blue 3, yellow 7, white 10, no colour 0, nothing in view `0xFF`). Mode 1 (PROX) returns 0–10 where smaller is closer and 10 means nothing in range (about 2 cm reads 0–2).
 
 ---
 
@@ -255,13 +287,13 @@ Exposed as a `button` type in device settings (not a Flow action card). On press
 
 | Capability | Notes |
 |---|---|
-| `measure_battery` | From Hub Property `0x06`, updated on subscription |
+| `measure_battery` | Hub Property `0x06` as-is (already 0–100 %), updated on subscription |
 | `button` | Hub button state, from Hub Property `0x02` |
-| `light_hue` | RGB LED hue (internal port `0x63`) |
+| `light_hue` | RGB LED hue (internal port `0x32`) |
 | `light_saturation` | RGB LED saturation |
 | `light_brightness` | RGB LED brightness |
-| `dim.port_c` | Internal motor C speed (-100..100) |
-| `dim.port_d` | Internal motor D speed (-100..100) |
+| `dim.port_a` | Internal motor A speed (-100..100) |
+| `dim.port_b` | Internal motor B speed (-100..100) |
 | `measure_tilt_x` | Internal tilt sensor X axis |
 | `measure_tilt_y` | Internal tilt sensor Y axis |
 | `measure_tilt_z` | Internal tilt sensor Z axis |
@@ -300,8 +332,8 @@ When a port is detached, all its capability values are set to `null`. Homey rend
 
 | ID | Title |
 |---|---|
-| `port_has_device` | Port [A/B] has a device attached |
-| `port_device_is` | Port [A/B] device type is [selector] |
+| `port_has_device` | Port [C/D] has a device attached |
+| `port_device_is` | Port [C/D] device type is [selector] |
 | Standard capability conditions | From all capabilities |
 
 ### 6.3 Actions
@@ -524,8 +556,11 @@ export const PORT_MAP: Record<number, string> = {
   0x01: 'port_b',
   0x02: 'port_c',
   0x03: 'port_d',
-  0x32: 'port_tilt',
-  0x63: 'port_led',
+  0x10: 'port_ab',    // virtual A+B
+  0x32: 'port_led',
+  0x3a: 'port_tilt',
+  0x3b: 'port_current',
+  0x3c: 'port_voltage',
 }
 
 // Alert Types
@@ -558,7 +593,179 @@ Icon: 🐱‍💻 rendered as SVG in `/assets/icon.svg`.
 
 ---
 
-## 19. References
+## 19. Homey SDK BLE Usage
+
+Learnings from a sister BLE Homey driver that apply directly to this project.
+
+### Discovery and Pairing
+
+```ts
+// In drivers/boost/driver.ts — onPair
+const advertisements = await this.homey.ble.discover();
+for (const [id, adv] of Object.entries(advertisements)) {
+  if (adv.serviceUuids?.includes(SERVICE_UUID)) {
+    devices.push({
+      name: adv.localName || 'LEGO Boost Move Hub',
+      data: { id: adv.uuid },
+      store: { peripheralUuid: adv.uuid },
+    });
+  }
+}
+```
+
+**Critical:** Store `advertisement.uuid` — the scan ID key from `ble.discover()` (e.g. `"5"`) is not the peripheral UUID. Always use `adv.uuid`.
+
+### Reconnection
+
+```ts
+// In device.ts onInit / reconnect loop
+const blePeripheral = await this.homey.ble.find(this.getStore().peripheralUuid);
+```
+
+If `ble.find()` fails, fall back to `ble.discover()` and find the hub by service UUID, then re-store the found `uuid`.
+
+### BLE API Details
+
+- **Service discovery**: `peripheral.discoverServices([])` — pass an empty array (not no argument) to get all services.
+- **Characteristic discovery**: `service.discoverCharacteristics([uuid])` — plural method name, takes an array.
+- **Notifications**: call `subscribeToNotifications(callback)` not `enableNotify()`.
+- **UUIDs for shorthand read/write**: without dashes — `peripheral.read(serviceUuid, charUuid)`.
+- **UUIDs for discovery**: with dashes — `discoverCharacteristics(['00001624-1212-efde-1623-785feabcd123'])`.
+- **SDK v6+ note**: peripherals no longer auto-disconnect after 60 seconds of inactivity.
+
+### Homey SDK v3 Specifics
+
+| Topic | Rule |
+|---|---|
+| `onSettings` signature | Single destructured object: `async onSettings({ oldSettings, newSettings, changedKeys })`. Two-arg form silently breaks. |
+| Setting input type | `"text"` not `"string"` for text input fields |
+| Dropdown values | Defined inline in `driver.compose.json`, not in app-level driver settings |
+| Custom capabilities | Defined in `.homeycompose/capabilities/<capabilityId>.json`, referenced in `driver.compose.json` |
+| Flow card files | Individual JSON files under `.homeycompose/flow/triggers\|conditions\|actions/`. Never a `flows` (plural) key in `app.json` — SDK v3 uses `flow` (singular) assembled from those files. |
+| Flow card tokens | Use `name` field (not `id`) in token definitions |
+| Device trigger cards | `getDeviceTriggerCard()` for device-scoped triggers; `getTriggerCard()` for app-level ones |
+| Driver class | `"other"` for generic devices; valid values include `socket`, `light`, `lock`, `thermostat`, `camera`, `speaker`, `other` |
+| Pairing list view | `pair: [{ id: "list" }]` requires `drivers/boost/pair/list.html` to exist (even if empty) |
+
+### LED Hue + Saturation Debouncing
+
+Homey fires separate `light_hue` and `light_saturation` capability change events when the user drags the colour picker, sometimes within milliseconds. Without debouncing, two conflicting BLE commands hit the hub in rapid succession.
+
+Fix: update in-memory values immediately, debounce the BLE write by 200 ms so both changes coalesce into one command:
+
+```ts
+registerCapabilityListener('light_hue', (value) => {
+  this._currentHue = value;
+  this._scheduleLedUpdate();  // debounced 200 ms
+});
+registerCapabilityListener('light_saturation', (value) => {
+  this._currentSat = value;
+  this._scheduleLedUpdate();
+});
+```
+
+---
+
+## 20. Implementation Notes & Learnings
+
+*(Update this section whenever implementation reveals something non-obvious about the protocol or SDK.)*
+
+### Missing Capability Listeners
+
+Registering a capability (via `addCapability` or in the manifest) without also calling `registerCapabilityListener` causes Homey to log `"Missing Capability Listener:<capabilityId>"` whenever the user or a Flow tries to set that capability. Always register listeners for every setable capability.
+
+### Capability UI Ordering
+
+Capability order in the device UI is determined by the order they appear in the driver manifest. Re-ordering requires a device re-pair for the UI to update. When adding dynamic capabilities via `addCapability()`, the new capability appears after all manifest-defined ones — this is expected behaviour.
+
+### STATUS / State Sync on Connect
+
+Always read current hub state on connect and reconnect to avoid stale UI. For the Boost hub, the hub re-sends `Hub Attached I/O` for all attached devices on every connect, so no explicit state request is needed for port state. Hub properties (battery, button) do need explicit subscription or request (see §3.10).
+
+### `setInterval` / `setTimeout`
+
+These are allowed in `device.ts` for periodic polling and reconnect backoff despite ESLint warnings — necessary for Homey long-lived device scripts.
+
+### Debug Logging Convention
+
+Log a session info line on every successful connect so bug reports are unambiguous:
+
+```ts
+this.log(`[INFO] App version: ${Homey.manifest.version} | Peripheral: ${peripheralUuid}`);
+```
+
+Use `[DEBUG]` prefix for verbose characteristic dumps gated behind an Advanced Setting (`ble_debug_mode`).
+
+---
+
+## 21. Publish Requirements
+
+Required when submitting to the Homey App Store (validated at `publish` level, not `debug`):
+
+### Driver Images
+
+Each driver needs two images under `drivers/boost/assets/images/`:
+
+| File | Size | Format |
+|---|---|---|
+| `small.png` | 75 × 75 px | PNG |
+| `large.png` | 500 × 500 px | PNG |
+
+Reference in `driver.compose.json`:
+
+```tson
+"images": {
+  "small": "/drivers/boost/assets/images/small.png",
+  "large": "/drivers/boost/assets/images/large.png"
+}
+```
+
+### Battery Energy Block
+
+`measure_battery` requires an `energy` block in the driver manifest:
+
+```tson
+"energy": {
+  "batteries": ["AA", "AA", "AA", "AA", "AA", "AA"]
+}
+```
+
+*(The Boost Move Hub uses 6 AA batteries.)*
+
+---
+
+## 22. Bug Reporting
+
+### What Gets Logged on Every Connect
+
+On every successful BLE connection, `device.ts` logs a session info block:
+
+```
+[INFO] App version: 1.0.0 | Peripheral: <uuid>
+```
+
+### Enabling Verbose Debug Logging
+
+Enable **BLE debug mode** in the device's Advanced Settings. On the next connect, dump every readable characteristic across all services:
+
+```
+[DEBUG] <serviceUuid>/<charUuid>: <hex value>
+```
+
+### Bug Report Checklist (for users)
+
+1. Enable **BLE debug mode** in device Advanced Settings.
+2. Force a reconnect — disable and re-enable the device in Homey, or restart the app.
+3. Reproduce the issue.
+4. Open Homey Developer Tools → App Logs.
+5. Copy all log lines and include in the report, especially:
+   - `[INFO]` session block (app version, peripheral UUID)
+   - `[DEBUG]` characteristic dump lines
+   - Any `[ERROR]` lines around the failure
+
+---
+
+## 23. References
 
 - [LEGO Wireless Protocol 3.0 Official Docs](https://lego.github.io/lego-ble-wireless-protocol-docs/)
 - [LEGO BLE Protocol GitHub](https://github.com/LEGO/lego-ble-wireless-protocol-docs)
