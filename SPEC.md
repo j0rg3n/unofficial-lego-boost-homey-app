@@ -125,7 +125,7 @@ Payload for Attached: Port ID, Event, IO Type ID (UInt16), HW revision (Int32), 
 | `0x01` | Internal | Port B: built-in motor with tacho (IO type `0x0027`) |
 | `0x02` | External | Port C (connector) |
 | `0x03` | External | Port D (connector) |
-| `0x10` (16) | Virtual | Ports A+B combined (attach event `0x02`, payload `portA portB`) |
+| `0x10` (16) | Virtual | Ports A+B combined (attach event `0x02`, payload `portA portB`); command-only, see §3.13 |
 | `0x32` (50) | Internal | RGB LED (IO type `0x0017`) |
 | `0x3A` (58) | Internal | Tilt sensor (IO type `0x0028`) |
 | `0x3B` (59) | Internal | Current sensor (IO type `0x0015`) |
@@ -225,7 +225,15 @@ Use mode 4 (ACCEL, three signed 8-bit values x, y, z) for `measure_tilt_x/y/z`. 
 
 `startSpeed` with a positive speed turns the motor on port A counter-clockwise (looking at the shaft) and the motors on ports B and D clockwise; a negative speed reverses each. Ports A and B sit on opposite sides of the hub, so the same sign turns their shafts in opposite directions. The virtual port `0x10` drives A and B together at the same speed: with wheels fitted the hub drives straight one way for positive speed and reverses for negative speed. Spinning on the spot needs the per-motor ports with opposite signs. The driver passes the speed sign through unchanged; mapping it to a model's "forward" is up to the flow author.
 
-Motor position (mode 2) is reported only on the first enable; behaviour after movement is unresolved (see HARDWARE-FINDINGS.md).
+**Motor position (mode 2, degrees).** The value is a signed 32-bit little-endian count in degrees, available on the external motor (IO `0x0026`) and the built-in motors on A and B (IO `0x0027`). Confirmed on hardware (see HARDWARE-FINDINGS.md):
+
+- Zero it with `WriteDirectModeData` (`0x51`, mode 2, 32-bit value); this does not move the motor. An un-zeroed motor can first report `ff ff ff ff`.
+- Live tracking: enable mode 2 with delta 1 and notifications on. The hub then sends a value about every 45 ms while the motor moves.
+- One-off read: send port information request type 0 (`0x21 <port> 0x00`); the hub answers with a `0x45` port value for the current mode, even with notifications off.
+- Do not read position by switching the mode off and on: the hub does not reliably send a value when a mode is re-enabled.
+- Streamed values can be a few degrees off while the motor settles; read again after the move ends. Settled accuracy was within 1 degree on the external motor and about 2 to 4 degrees on the built-in motors.
+- The driver must tolerate duplicate notifications: the Homey BLE callback delivered each message 2 to 3 times in the probe.
+- The virtual port `0x10` is command-only: the driver sends output commands to it but does not request position or other input from it, because A and B turn in opposite directions and no combined position is defined.
 
 ### 3.14 Vision Sensor (IO `0x0025`)
 
